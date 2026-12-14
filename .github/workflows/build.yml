@@ -5,7 +5,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o project.zip
+      - name: Unzip project
+        run: |
+          ls -la
+          z=$(find . -name '*.zip' -not -path './.git/*' -print -quit)
+          if [ -z "$z" ]; then echo "No zip file in this repository. Upload project.zip."; exit 1; fi
+          unzip -o "$z"
+          if [ ! -f settings.gradle ]; then echo "Wrong zip. Upload the project.zip from the chat."; exit 1; fi
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: actions/setup-python@v5
