@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clipper Studio</title><style>
+:root{--bg:#f3f2fa;--card:#fff;--ink:#1d1838;--mute:#66607f;--mark:#ffd43b;--line:#dcd9ea;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#17132b;--card:#221d3d;--ink:#f1eefc;--mute:#aaa4c8;--line:#383158;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 sans-serif;padding:20px 16px 90px}
+h1{font-size:28px;margin:0 0 16px}label{display:block;margin:14px 0 4px;color:var(--mute)}
+input,select,button{font:inherit;color:inherit;width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px}
+button{font-weight:700}.go{background:var(--mark);color:#1d1838;border:0;margin-top:16px}button:disabled{opacity:.5}
+.row{display:flex;gap:10px}.row>div{flex:1}
+pre{white-space:pre-wrap;word-break:break-word;font-size:13px;color:var(--mute);border-left:4px solid var(--mark);padding-left:10px}
+article{background:var(--card);border-radius:14px;padding:10px;margin-bottom:14px}video{width:100%;max-height:60vh;background:#000;border-radius:8px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{border:0;border-radius:0;min-height:60px;border-top:4px solid transparent}nav button.on{border-top-color:var(--mark)}
+</style></head><body>
+<section id="make"><h1>Make clips</h1>
+<label for="url">Video link</label><input id="url" type="url" placeholder="https://youtube.com/watch?v=…">
+<label for="file">Or pick a video from your phone</label><input id="file" type="file" accept="video/*">
+<div class="row"><div><label for="count">Clips</label><input id="count" type="number" value="5" min="1" max="30"></div>
+<div><label for="len">Seconds each</label><input id="len" type="number" value="30" min="10" max="90"></div></div>
+<label for="layout">Shape</label><select id="layout"><option value="blur">Vertical, blurred background</option><option value="crop">Vertical, cropped</option><option value="horizontal">Original</option></select>
+<button class="go" id="go">Make clips</button><p id="msg" role="status"></p><pre id="log" hidden></pre></section>
+<section id="clips" hidden><h1>Your clips</h1><div id="list"></div></section>
+<section id="find" hidden><h1>Find a video</h1><input id="q" placeholder="Topic or creator"><button class="go" id="search">Search YouTube</button><div id="results"></div></section>
+<nav><button data-t="make" class="on">Make</button><button data-t="clips">Clips</button><button data-t="find">Find</button></nav>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,body){const r=await fetch(path,body&&{method:'POST',body:JSON.stringify(body)});const d=await r.json();if(d.error)throw Error(d.error);return d}
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function show(t){for(const b of document.querySelectorAll('nav button')){b.className=b.dataset.t===t?'on':'';$(b.dataset.t).hidden=b.dataset.t!==t}if(t==='clips')clips().catch(e=>$('list').textContent=e.message)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+const read=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>no(Error('Could not read that video.'));r.readAsDataURL(f)});
+let sending=false;
+$('go').onclick=async()=>{sending=true;$('go').disabled=true;$('msg').textContent='Starting…';
+try{let url=$('url').value.trim();const f=$('file').files[0];
+if(f){if(f.size>200e6)throw Error('Pick a video under 200 MB, or paste a link.');const u=await api('/api/upload_file',{name:f.name,data:await read(f)});url='input/'+u.name}
+await api('/api/start',{kind:'video',url,count:$('count').value,length:$('len').value,layout:$('layout').value});$('msg').textContent='Working. Keep the app open.'}
+catch(e){$('msg').textContent=e.message;$('go').disabled=false}sending=false};
+async function poll(){try{const j=(await api('/api/jobs')).pop();if(j){const busy=j.status==='running';if(!sending)$('go').disabled=busy;$('log').hidden=false;$('log').textContent=j.tail.slice(-8).join('\n');if(!sending)$('msg').textContent=busy?'Working. Keep the app open.':j.status==='done'?'Finished. Open Clips.':'That did not work. See the details below.'}}catch(e){}setTimeout(poll,2000)}
+async function clips(){const all=await api('/api/clips');const L=$('list');L.textContent=all.length?'':'No clips yet. Make some from the Make tab.';
+for(const c of all){const a=el('article','',L);const v=el('video','',a);v.controls=true;v.preload='metadata';v.src='/clips/'+c.path.split('/').map(encodeURIComponent).join('/');el('p',c.title,a);
+const d=el('button','Delete from app',a);d.onclick=async()=>{if(d.dataset.sure){await api('/api/delete',{path:c.path});a.remove()}else{d.dataset.sure=1;d.textContent='Tap again to delete'}}}}
+$('search').onclick=async()=>{const R=$('results');R.textContent='Searching…';try{const d=await api('/api/search',{query:$('q').value});R.textContent=d.results.length?'':'Nothing found. Try other words.';
+for(const v of d.results){const b=el('button',v.title+' ('+v.channel+')',R);b.style.marginTop='10px';b.onclick=()=>{$('url').value=v.url;$('file').value='';show('make')}}}catch(e){R.textContent=e.message}};
+poll();
+</script></body></html>
